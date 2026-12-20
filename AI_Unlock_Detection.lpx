@@ -1,7 +1,7 @@
 #!name=节点 AI 解锁检测
 #!desc=适用于 Loon 的节点 AI 解锁查询插件，支持检测 ChatGPT、Claude、Gemini、Copilot、Perplexity、Grok 的解锁状态与地区。请在所有节点页面选择一个节点长按，出现菜单后进行测试。
 #!openUrl=
-#!author=自定义
+#!author=芜湖
 #!tag=节点检测
 #!system=
 #!system_version=
