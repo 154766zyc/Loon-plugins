@@ -217,9 +217,21 @@ async function testPerplexity() {
   const region = parseCfTraceLoc(trace.data);
   const status = (page.resp && page.resp.status) || 0;
   if (status === 403 || (region && COMMON_BLOCKED_REGIONS.has(region))) {
-    result.Perplexity = `<b>Perplexity: </b>未支持${region ? ` (${region})` : ""} 🚫`;
+    result.Perplexity = `<b>Perplexity: </b>未支持\${region ? ` (${region})` : ""} 🚫`;
   } else if (region) {
-    result.Perplexity = `<b>Perplexity: </b>支持${arrow}⟦${getFlag(region)} ${region}⟧ 🎉`; } else if (status === 200 \vert{}\vert{} status === 302) { result.Perplexity = "<b>Perplexity: </b>支持 🎉"; } else { result.Perplexity = "<b>Perplexity: </b>检测失败 ❗️"; } }  // 6. Grok (xAI) 检测 async function testGrok() { const [page, trace] = await Promise.all([ httpGet("https://grok.com/", { timeout: 6000, "auto-redirect": false }), httpGet("https://grok.com/cdn-cgi/trace", { timeout: 5000ace", { timeout: 5000 })
+    result.Perplexity = `<b>Perplexity: </b>支持${arrow}⟦${getFlag(region)} ${region}⟧ 🎉`;
+  } else if (status === 200 || status === 302) {
+    result.Perplexity = "<b>Perplexity: </b>支持 🎉";
+  } else {
+    result.Perplexity = "<b>Perplexity: </b>检测失败 ❗️";
+  }
+}
+
+// 6. Grok (xAI) 检测
+async function testGrok() {
+  const [page, trace] = await Promise.all([
+    httpGet("https://grok.com/", { timeout: 6000, "auto-redirect": false }),
+    httpGet("https://grok.com/cdn-cgi/trace", { timeout: 5000 })
   ]);
   if (page.err && trace.err) {
     result.Grok = "<b>Grok: </b>检测失败 ❗️";
@@ -228,10 +240,13 @@ async function testPerplexity() {
   const region = parseCfTraceLoc(trace.data);
   const status = (page.resp && page.resp.status) || 0;
   if (status === 403 || (region && COMMON_BLOCKED_REGIONS.has(region))) {
-    result.Grok = `<b>Grok: </b>未支持${region ? ` (${region})` : ""} 🚫`;
-  } else if (regionn) { result.Grok = `<b>Grok: </b>支持${arrow}⟦${getFlag(region)}${region}⟧ 🎉`;
+    result.Grok = `<b>Grok: </b>未支持${region ? ` (\${region})` : ""} 🚫`;
+  } else if (region) {
+    result.Perplexity = `<b>Perplexity: </b>支持\\({arrow}⟦\\){getFlag(region)} \\({region}⟧ 🎉`; } else if (status === 200 || status === 302) { result.Perplexity = "<b>Perplexity: </b>支持 🎉"; } else { result.Perplexity = "<b>Perplexity: </b>检测失败 ❗️"; } }  // 6. Grok (xAI) 检测 async function testGrok() { const [page, trace] = await Promise.all([ httpGet("https://grok.com/", { timeout: 6000, "auto-redirect": false }), httpGet("https://grok.com/cdn-cgi/trace", { timeout: 5000 }) ]); if (page.err && trace.err) { result.Grok = "<b>Grok: </b>检测失败 ❗️"; return; } const region = parseCfTraceLoc(trace.data); const status = (page.resp && page.resp.status) || 0; if (status === 403 || (region && COMMON_BLOCKED_REGIONS.has(region))) { result.Grok = `<b>Grok: </b>未支持\\){region ? ` (${region})` : ""} 🚫`;
+  } else if (region) {
+    result.Grok = `<b>Grok: </b>支持${arrow}⟦${getFlag(region)} ${region}⟧ 🎉`;
   } else if (status === 200 || status === 302) {
-    result.Grok = "<b>Grok: </b>支持b>支持 🎉";
+    result.Grok = "<b>Grok: </b>支持 🎉";
   } else {
     result.Grok = "<b>Grok: </b>检测失败 ❗️";
   }
@@ -262,7 +277,7 @@ Promise.all([
     `<font color=#CD5C5C><b>节点</b> ➟ ${nodeName}</font>` +
     `</p>`;
 
-  $done({
+  \$done({
     title: result.title,
     htmlMessage: content
   });
