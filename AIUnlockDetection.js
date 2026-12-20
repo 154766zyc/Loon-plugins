@@ -11,29 +11,11 @@ const arrow = " ➟ ";
 const UA =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
-// OpenAI 支持的地区代码列表
-const GPT_SUPPORTED_REGIONS = new Set([
-  "T1", "XX", "AL", "DZ", "AD", "AO", "AG", "AR", "AM", "AU", "AT", "AZ",
-  "BS", "BD", "BB", "BE", "BZ", "BJ", "BT", "BA", "BW", "BR", "BG", "BF",
-  "CV", "CA", "CL", "CO", "KM", "CR", "HR", "CY", "DK", "DJ", "DM", "DO",
-  "EC", "SV", "EE", "FJ", "FI", "FR", "GA", "GM", "GE", "DE", "GH", "GR",
-  "GD", "GT", "GN", "GW", "GY", "HT", "HN", "HU", "IS", "IN", "ID", "IQ",
-  "IE", "IL", "IT", "JM", "JP", "JO", "KZ", "KE", "KI", "KW", "KG", "LV",
-  "LB", "LS", "LR", "LI", "LT", "LU", "MG", "MW", "MY", "MV", "ML", "MT",
-  "MH", "MR", "MU", "MX", "MC", "MN", "ME", "MA", "MZ", "MM", "NA", "NR",
-  "NP", "NL", "NZ", "NI", "NE", "NG", "MK", "NO", "OM", "PK", "PW", "PA",
-  "PG", "PE", "PH", "PL", "PT", "QA", "RO", "RW", "KN", "LC", "VC", "WS",
-  "SM", "ST", "SN", "RS", "SC", "SL", "SG", "SK", "SI", "SB", "ZA", "ES",
-  "LK", "SR", "SE", "CH", "TH", "TG", "TO", "TT", "TN", "TR", "TV", "UG",
-  "AE", "US", "UY", "VU", "ZM", "BO", "BN", "CG", "CZ", "VA", "FM", "MD",
-  "PS", "KR", "TW", "TZ", "TL", "GB", "UA"
-]);
-
 // 常见受限地区（Claude / Perplexity / Grok 等通常屏蔽这些地区）
 const COMMON_BLOCKED_REGIONS = new Set(["CN", "HK", "MO", "RU", "BY", "KP", "IR", "SY", "CU"]);
 
 const result = {
-  title: "  节点 AI 解锁查询",
+  title: "  节点 AI 解锁查询 v2",
   ChatGPT: "<b>ChatGPT: </b>检测失败，请重试 ❗️",
   Claude: "<b>Claude: </b>检测失败，请重试 ❗️",
   Gemini: "<b>Gemini: </b>检测失败，请重试 ❗️",
@@ -77,37 +59,39 @@ function httpGet(url, extraOptions = {}) {
   });
 }
 
-// 1. ChatGPT 检测
+// ChatGPT v2：只检查公开页面和出口地区，不代表账号可用性。
 async function testChatGPT() {
-  const main = await httpGet("https://chatgpt.com/", {
-    timeout: 6000,
-    "auto-redirect": false
-  });
-  if (main.err) {
-    result.ChatGPT = "<b>ChatGPT: </b>未支持 🚫";
-    return;
-  }
-  const respStr = JSON.stringify(main.resp || {});
-  if (
-    (main.resp && main.resp.status === 403) ||
-    respStr.includes("text/plain") ||
-    main.data.includes("unsupported_country")
-  ) {
-    result.ChatGPT = "<b>ChatGPT: </b>未支持 🚫";
-    return;
-  }
-
-  const trace = await httpGet("https://chatgpt.com/cdn-cgi/trace", { timeout: 5000 });
-  if (trace.err || !trace.data) {
-    result.ChatGPT = "<b>ChatGPT: </b>检测失败 ❗️";
-    return;
-  }
-  const region = parseCfTraceLoc(trace.data);
-  if (region && GPT_SUPPORTED_REGIONS.has(region)) {
-    result.ChatGPT = `<b>ChatGPT: </b>支持${arrow}⟦${getFlag(region)} ${region}⟧ 🎉`;
-  } else {
-    result.ChatGPT = `<b>ChatGPT: </b>未支持${region ? ` (${region})` : ""} 🚫`;
-  }
+  const set = text => { result.ChatGPT = '<b>ChatGPT: </b>' + text; };
+  if (!nodeName) return set('缺少节点参数');
+  const get = url => httpGet(url, {timeout: 8000, 'auto-redirect': false})
+    .catch(() => ({err: true, data: ''}));
+  const [page, trace] = await Promise.all([
+    get('https://chatgpt.com/'), get('https://chatgpt.com/cdn-cgi/trace')
+  ]);
+  const status = r => Number(r.resp && (r.resp.status || r.resp.statusCode)) || 0;
+  const code = status(page);
+  const loc = !trace.err && status(trace) === 200 && /^loc=([A-Z]{2})\r?$/im.exec(trace.data);
+  const region = loc ? loc[1].toUpperCase() : '';
+  const suffix = region ? arrow + getFlag(region) + ' ' + region : '（地区未知）';
+  const headers = (page.resp && page.resp.headers) || {};
+  const key = Object.keys(headers).find(k => k.toLowerCase() === 'cf-mitigated');
+  let errorCode = '';
+  try {
+    const obj = JSON.parse(page.data);
+    errorCode = (obj.error || obj.detail || obj).code || '';
+  } catch (_) { /* HTML */ }
+  let label;
+  if (/^unsupported_country(?:_region_territory)?$/i.test(errorCode) ||
+      (code >= 400 && /^unsupported_country\s*$/i.test(page.data.trim()))) label = '地区受限';
+  else if ((key && headers[key] === 'challenge') || /<title[^>]*>\s*(Just a moment|Attention Required)|window\._cf_chl_opt\s*=/i.test(page.data)) label = '需网页验证';
+  else if (code === 403) label = '访问受阻 (403)';
+  else if (code === 429) label = '请求限流 (429)';
+  else if (code >= 400) label = 'HTTP ' + code;
+  else if (page.err || !code) label = /timeout|timed out|超时/i.test(String(page.err)) ? '请求超时' : '连接失败';
+  else if (code >= 300) label = '重定向 (' + code + ')';
+  else if (code === 200 && /<html\b/i.test(page.data) && /chatgpt/i.test(page.data)) label = '网页可达';
+  else label = '响应异常 (' + code + ')';
+  set(label + suffix);
 }
 
 // 2. Claude 检测
