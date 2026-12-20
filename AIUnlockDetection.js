@@ -1,266 +1,72 @@
-/*
- * 节点 AI 解锁查询
- * 适用于 Loon 节点长按菜单检测 (generic)
- * 检测项目：ChatGPT / Claude / Gemini / Copilot / Perplexity / Grok
- */
-
-const inputParams = $environment.params || {};
-const nodeName = inputParams.node || "";
-const arrow = " ➟ ";
-
-const UA =
-  "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
-
-// 常见受限地区（Claude / Perplexity / Grok 等通常屏蔽这些地区）
-const COMMON_BLOCKED_REGIONS = new Set(["CN", "HK", "MO", "RU", "BY", "KP", "IR", "SY", "CU"]);
-
-const result = {
-  title: "  节点 AI 解锁查询 v2",
-  ChatGPT: "<b>ChatGPT: </b>检测失败，请重试 ❗️",
-  Claude: "<b>Claude: </b>检测失败，请重试 ❗️",
-  Gemini: "<b>Gemini: </b>检测失败，请重试 ❗️",
-  Copilot: "<b>Copilot: </b>检测失败，请重试 ❗️",
-  Perplexity: "<b>Perplexity: </b>检测失败，请重试 ❗️",
-  Grok: "<b>Grok: </b>检测失败，请重试 ❗️"
-};
-
-function getFlag(code) {
-  if (!code) return "🏳️";
-  const upper = code.trim().toUpperCase();
-  if (upper === "T1") return "🧅";
-  const norm = upper === "UK" ? "GB" : upper;
-  if (!/^[A-Z]{2}$/.test(norm)) return upper;
-  return String.fromCodePoint(
-    0x1f1e6 + norm.charCodeAt(0) - 65,
-    0x1f1e6 + norm.charCodeAt(1) - 65
-  );
-}
-
-function parseCfTraceLoc(data) {
-  if (!data || typeof data !== "string") return "";
-  const match = data.match(/loc=([A-Za-z0-9]+)/);
-  return match ? match[1].toUpperCase() : "";
-}
-
-function httpGet(url, extraOptions = {}) {
-  return new Promise((resolve) => {
-    const params = {
-      url,
-      node: nodeName,
-      timeout: extraOptions.timeout || 6000,
-      headers: Object.assign({ "User-Agent": UA }, extraOptions.headers || {})
-    };
-    if (typeof extraOptions["auto-redirect"] === "boolean") {
-      params["auto-redirect"] = extraOptions["auto-redirect"];
-    }
-    $httpClient.get(params, (err, resp, data) => {
-      resolve({ err, resp, data: typeof data === "string" ? data : "" });
+// Loon generic：公开页面检测，不使用账号，不执行网页脚本。
+(async function () {
+  const node = ($environment.params || {}).node;
+  const sites = [
+    ['ChatGPT','chatgpt.com','/',true], ['Claude','claude.ai','/login',true],
+    ['Gemini','gemini.google.com','/'], ['Copilot','copilot.microsoft.com','/'],
+    ['Perplexity','www.perplexity.ai','/',true], ['Grok','grok.com','/',true]
+  ];
+  const title = '节点 AI 解锁查询 v3';
+  if (!node) return $done({title,htmlMessage:'待确认：未取得所选节点'});
+  const escape = s => String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  function get(url) {
+    return new Promise(resolve => {
+      let timer;
+      function finish(err, resp, data) {
+        if (timer && typeof clearTimeout === 'function') clearTimeout(timer);
+        const r = resp || {};
+        resolve({err, status:Number(r.status || r.statusCode) || 0, headers:r.headers || {}, body:typeof data === 'string' ? data.trim() : ''});
+      }
+      if (typeof setTimeout === 'function') timer = setTimeout(() => finish('timeout'),11000);
+      try { $httpClient.get({url,node,timeout:8000,'auto-redirect':false,headers:{'Accept-Language':'zh-CN,zh;q=0.9,en;q=0.8'}},finish); }
+      catch (_) { finish('request'); }
     });
-  });
-}
-
-// ChatGPT v2：只检查公开页面和出口地区，不代表账号可用性。
-async function testChatGPT() {
-  const set = text => { result.ChatGPT = '<b>ChatGPT: </b>' + text; };
-  if (!nodeName) return set('缺少节点参数');
-  const get = url => httpGet(url, {timeout: 8000, 'auto-redirect': false})
-    .catch(() => ({err: true, data: ''}));
-  const [page, trace] = await Promise.all([
-    get('https://chatgpt.com/'), get('https://chatgpt.com/cdn-cgi/trace')
-  ]);
-  const status = r => Number(r.resp && (r.resp.status || r.resp.statusCode)) || 0;
-  const code = status(page);
-  const loc = !trace.err && status(trace) === 200 && /^loc=([A-Z]{2})\r?$/im.exec(trace.data);
-  const region = loc ? loc[1].toUpperCase() : '';
-  const suffix = region ? arrow + getFlag(region) + ' ' + region : '（地区未知）';
-  const headers = (page.resp && page.resp.headers) || {};
-  const key = Object.keys(headers).find(k => k.toLowerCase() === 'cf-mitigated');
-  let errorCode = '';
-  try {
-    const obj = JSON.parse(page.data);
-    errorCode = (obj.error || obj.detail || obj).code || '';
-  } catch (_) { /* HTML */ }
-  let label;
-  if (/^unsupported_country(?:_region_territory)?$/i.test(errorCode) ||
-      (code >= 400 && /^unsupported_country\s*$/i.test(page.data.trim()))) label = '地区受限';
-  else if ((key && headers[key] === 'challenge') || /<title[^>]*>\s*(Just a moment|Attention Required)|window\._cf_chl_opt\s*=/i.test(page.data)) label = '需网页验证';
-  else if (code === 403) label = '访问受阻 (403)';
-  else if (code === 429) label = '请求限流 (429)';
-  else if (code >= 400) label = 'HTTP ' + code;
-  else if (page.err || !code) label = /timeout|timed out|超时/i.test(String(page.err)) ? '请求超时' : '连接失败';
-  else if (code >= 300) label = '重定向 (' + code + ')';
-  else if (code === 200 && /<html\b/i.test(page.data) && /chatgpt/i.test(page.data)) label = '网页可达';
-  else label = '响应异常 (' + code + ')';
-  set(label + suffix);
-}
-
-// 2. Claude 检测
-async function testClaude() {
-  const [page, trace] = await Promise.all([
-    httpGet("https://claude.ai/login", { timeout: 6000, "auto-redirect": false }),
-    httpGet("https://claude.ai/cdn-cgi/trace", { timeout: 5000 })
-  ]);
-
-  if (page.err && trace.err) {
-    result.Claude = "<b>Claude: </b>检测失败 ❗️";
-    return;
   }
-
-  const region = parseCfTraceLoc(trace.data);
-  const status = (page.resp && page.resp.status) || 0;
-  const blockedByPage =
-    status === 403 ||
-    page.data.includes("App unavailable") ||
-    page.data.includes("unavailable in your region");
-
-  if (blockedByPage || (region && COMMON_BLOCKED_REGIONS.has(region))) {
-    result.Claude = `<b>Claude: </b>未支持${region ? ` (${region})` : ""} 🚫`;
-  } else if (region) {
-    result.Claude = `<b>Claude: </b>支持${arrow}⟦${getFlag(region)} ${region}⟧ 🎉`;
-  } else if (status === 200 || status === 302) {
-    result.Claude = "<b>Claude: </b>支持 🎉";
-  } else {
-    result.Claude = "<b>Claude: </b>检测失败 ❗️";
-  }
-}
-
-// 3. Google Gemini 检测
-async function testGemini() {
-  const res = await httpGet("https://gemini.google.com/", {
-    timeout: 6000,
-    "auto-redirect": false,
-    headers: {
-      "Accept-Language": "en-US,en;q=0.9"
+  function extract(body) {
+    if (/^[\[{]/.test(body)) {
+      try {
+        const j = JSON.parse(body), e = j.error || j.detail || j;
+        return {code:e.code || e.type || j.code, text:typeof e === 'string' ? e : String(e.message || e.detail || j.message || '')};
+      } catch (_) { return {text:''}; }
     }
-  });
-  if (res.err) {
-    result.Gemini = "<b>Gemini: </b>检测失败 ❗️";
-    return;
+    // 排除内嵌翻译表、模板和注释；保留标题与正文段落边界。
+    const text = body.replace(/<!--[\s\S]*?-->/g,' ')
+      .replace(/<(script|style|template|noscript|svg)\b[^>]*>[\s\S]*?<\/\1\s*>/gi,' ')
+      .replace(/<\/?(?:title|h[1-6]|p|div|br|section|main|li)\b[^>]*>/gi,'\n')
+      .replace(/<[^>]*>/g,'').replace(/&(?:nbsp|#160);/gi,' ').replace(/&(?:apos|#39|#x27);|’/gi,"'");
+    return {text};
   }
-  const status = (res.resp && res.resp.status) || 0;
-  const headers = (res.resp && res.resp.headers) || {};
-  const location = headers.Location || headers.location || "";
-
-  if (
-    status === 403 ||
-    location.includes("unavailable") ||
-    location.includes("support.google.com/gemini") ||
-    res.data.includes("isn't currently supported") ||
-    res.data.includes("not available in your country")
-  ) {
-    result.Gemini = "<b>Gemini: </b>未支持 🚫";
-  } else if (status === 200 || (status >= 300 && status < 400)) {
-    const m = res.data.match(/"([A-Z]{2})","https:\/\/gemini\.google\.com/);
-    const region = m ? m[1] : "";
-    result.Gemini = region
-      ? `<b>Gemini: </b>支持${arrow}⟦${getFlag(region)} ${region}⟧ 🎉`
-      : "<b>Gemini: </b>支持 🎉";
-  } else {
-    result.Gemini = "<b>Gemini: </b>检测失败 ❗️";
+  function restricted(line) {
+    const t = line.trim().replace(/\s+/g,' ');
+    if (!t || t.length > 240) return false;
+    const zh = t.replace(/\s/g,'');
+    return /^(?:(?:抱歉|很抱歉)[，,！!：:]?)?(?:(?:ChatGPT|Claude|Gemini|Copilot|Perplexity|Grok|本服务|此服务|该服务|此功能)\s*)?(?:暂时|目前|尚)?(?:在|于)?(?:该|此|您所在的?|你所在的?|您的|你的|当前|此一|該|您所在的國家或)?(?:国家或地区|國家或地區|国家|國家|地区|地區|区域|區域)(?:内)?(?:目前|暂时|暫時|尚|还|仍)?(?:不受支持|不受支援|不支持|不支援|不可用|无法使用|無法使用|未开放|未開放|暂不可用|暂不支持)(?:[。！!，,；;：:]|$)/i.test(zh) ||
+      /^(?:sorry[,!]? )?(?:(?:chatgpt|openai|claude|gemini|copilot|perplexity|grok|this service|this app|it) )?(?:(?:is|isn't|isn’t) )?(?:currently )?(?:not (?:yet |currently )?(?:available|supported)|unavailable|unsupported|isn't (?:currently )?(?:available|supported)) in (?:your|this|the current) (?:country|region|location|territory)\b/i.test(t) ||
+      /^(?:(?:your|this) (?:country|region|location|territory) (?:is (?:currently )?not|isn't) supported|unsupported country,? region,? (?:or )?territory|unsupported_country(?:_region_territory)?)(?:[.!,:]|$)/i.test(t);
   }
-}
-
-// 4. Microsoft Copilot 检测
-async function testCopilot() {
-  const res = await httpGet("https://copilot.microsoft.com/", {
-    timeout: 6000,
-    "auto-redirect": false
-  });
-  if (res.err) {
-    result.Copilot = "<b>Copilot: </b>检测失败 ❗️";
-    return;
+  function classify(r) {
+    const s = r.status, body = r.body;
+    const key = Object.keys(r.headers).find(k => k.toLowerCase() === 'cf-mitigated');
+    if ((key && r.headers[key] === 'challenge') || /<title[^>]*>\s*(Just a moment|Attention Required)|window\._cf_chl_opt\s*=/i.test(body)) return '待确认 · 需验证';
+    const info = extract(body);
+    if (/^(?:unsupported_country(?:_region_territory)?|unsupported_region|region_not_supported|country_not_supported)$/i.test(info.code || '')) return '失败 · 地区错误码';
+    if (info.text.split(/\n+/).some(restricted)) return '失败 · 地区提示';
+    if (s >= 300) return '待确认 · ' + (s < 400 ? '跳转 ' : 'HTTP ') + s;
+    if (r.err || !s) return /timeout|timed out|超时/i.test(String(r.err)) ? '待确认 · 超时' : '待确认 · 连接异常';
+    if (!info.text.trim()) return '待确认 · 无正文';
+    return s === 200 && /<(html|body|title)\b/i.test(body) ? '网页可达' : '待确认 · 未识别';
   }
-  const status = (res.resp && res.resp.status) || 0;
-  const headers = (res.resp && res.resp.headers) || {};
-  const location = headers.Location || headers.location || "";
-
-  if (
-    status === 403 ||
-    location.includes("cn.bing.com") ||
-    location.includes("unsupported") ||
-    res.data.includes("Copilot is not available")
-  ) {
-    result.Copilot = "<b>Copilot: </b>未支持 🚫";
-  } else if (status === 200 || (status >= 300 && status < 400)) {
-    result.Copilot = "<b>Copilot: </b>支持 🎉";
-  } else {
-    result.Copilot = "<b>Copilot: </b>检测失败 ❗️";
+  async function check([name,host,path,trace]) {
+    const base = 'https://' + host;
+    let label = '待确认 · 解析异常';
+    try {
+      const [page,geo] = await Promise.all([get(base + path),trace ? get(base + '/cdn-cgi/trace') : null]);
+      label = classify(page);
+      const m = geo && !geo.err && geo.status === 200 && /^loc=([A-Z]{2})\r?$/m.exec(geo.body);
+      if (m) label += ' · ' + m[1];
+    } catch (_) {}
+    return '<b>' + name + ':</b> ' + label;
   }
-}
-
-// 5. Perplexity 检测
-async function testPerplexity() {
-  const [page, trace] = await Promise.all([
-    httpGet("https://www.perplexity.ai/", { timeout: 6000, "auto-redirect": false }),
-    httpGet("https://www.perplexity.ai/cdn-cgi/trace", { timeout: 5000 })
-  ]);
-  if (page.err && trace.err) {
-    result.Perplexity = "<b>Perplexity: </b>检测失败 ❗️";
-    return;
-  }
-  const region = parseCfTraceLoc(trace.data);
-  const status = (page.resp && page.resp.status) || 0;
-  if (status === 403 || (region && COMMON_BLOCKED_REGIONS.has(region))) {
-    result.Perplexity = `<b>Perplexity: </b>未支持${region ? ` (${region})` : ""} 🚫`;
-  } else if (region) {
-    result.Perplexity = `<b>Perplexity: </b>支持${arrow}⟦${getFlag(region)} ${region}⟧ 🎉`;
-  } else if (status === 200 || status === 302) {
-    result.Perplexity = "<b>Perplexity: </b>支持 🎉";
-  } else {
-    result.Perplexity = "<b>Perplexity: </b>检测失败 ❗️";
-  }
-}
-
-// 6. Grok (xAI) 检测
-async function testGrok() {
-  const [page, trace] = await Promise.all([
-    httpGet("https://grok.com/", { timeout: 6000, "auto-redirect": false }),
-    httpGet("https://grok.com/cdn-cgi/trace", { timeout: 5000 })
-  ]);
-  if (page.err && trace.err) {
-    result.Grok = "<b>Grok: </b>检测失败 ❗️";
-    return;
-  }
-  const region = parseCfTraceLoc(trace.data);
-  const status = (page.resp && page.resp.status) || 0;
-  if (status === 403 || (region && COMMON_BLOCKED_REGIONS.has(region))) {
-    result.Grok = `<b>Grok: </b>未支持${region ? ` (${region})` : ""} 🚫`;
-  } else if (region) {
-    result.Grok = `<b>Grok: </b>支持${arrow}⟦${getFlag(region)} ${region}⟧ 🎉`;
-  } else if (status === 200 || status === 302) {
-    result.Grok = "<b>Grok: </b>支持 🎉";
-  } else {
-    result.Grok = "<b>Grok: </b>检测失败 ❗️";
-  }
-}
-
-Promise.all([
-  testChatGPT(),
-  testClaude(),
-  testGemini(),
-  testCopilot(),
-  testPerplexity(),
-  testGrok()
-]).then(() => {
-  const body = [
-    result.ChatGPT,
-    result.Claude,
-    result.Gemini,
-    result.Copilot,
-    result.Perplexity,
-    result.Grok
-  ].join("<br><br>");
-
-  const content =
-    `<p style="text-align: center; font-family: -apple-system; font-size: large; font-weight: thin">` +
-    `------------------------------------<br>` +
-    body +
-    `<br>------------------------------------<br>` +
-    `<font color=#CD5C5C><b>节点</b> ➟ ${String(nodeName).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")}</font>` +
-    `</p>`;
-
-  $done({
-    title: result.title,
-    htmlMessage: content
-  });
-});
+  const rows = await Promise.all(sites.map(check));
+  $done({title,htmlMessage:'<p style="font-family:-apple-system">' + rows.join('<br><br>') + '<br><br>节点：' + escape(node) + '<br><small>网页可达不代表已解锁</small></p>'});
+})();
