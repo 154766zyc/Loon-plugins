@@ -4,7 +4,7 @@
  * 检测项目：ChatGPT / Claude / Gemini / Copilot / Perplexity / Grok
  */
 
-const inputParams = \$environment.params || {};
+const inputParams = $environment.params || {};
 const nodeName = inputParams.node || "";
 const arrow = " ➟ ";
 
@@ -47,7 +47,7 @@ function getFlag(code) {
   const upper = code.trim().toUpperCase();
   if (upper === "T1") return "🧅";
   const norm = upper === "UK" ? "GB" : upper;
-  if (!/^[A-Z]{2}\$/.test(norm)) return upper;
+  if (!/^[A-Z]{2}$/.test(norm)) return upper;
   return String.fromCodePoint(
     0x1f1e6 + norm.charCodeAt(0) - 65,
     0x1f1e6 + norm.charCodeAt(1) - 65
@@ -71,13 +71,13 @@ function httpGet(url, extraOptions = {}) {
     if (typeof extraOptions["auto-redirect"] === "boolean") {
       params["auto-redirect"] = extraOptions["auto-redirect"];
     }
-    \$httpClient.get(params, (err, resp, data) => {
+    $httpClient.get(params, (err, resp, data) => {
       resolve({ err, resp, data: data || "" });
     });
   });
 }
 
-// 1. ChatGPT 检测（参考 NodeUnlockDetection.js 禁用重定向逻辑）
+// 1. ChatGPT 检测
 async function testChatGPT() {
   const main = await httpGet("https://chatgpt.com/", {
     timeout: 6000,
@@ -89,7 +89,7 @@ async function testChatGPT() {
   }
   const respStr = JSON.stringify(main.resp || {});
   if (
-    main.resp?.status === 403 ||
+    (main.resp && main.resp.status === 403) ||
     respStr.includes("text/plain") ||
     main.data.includes("unsupported_country")
   ) {
@@ -106,7 +106,7 @@ async function testChatGPT() {
   if (region && GPT_SUPPORTED_REGIONS.has(region)) {
     result.ChatGPT = `<b>ChatGPT: </b>支持${arrow}⟦${getFlag(region)} ${region}⟧ 🎉`;
   } else {
-    result.ChatGPT = `<b>ChatGPT: </b>未支持${region ? ` (\${region})` : ""} 🚫`;
+    result.ChatGPT = `<b>ChatGPT: </b>未支持${region ? ` (${region})` : ""} 🚫`;
   }
 }
 
@@ -123,13 +123,14 @@ async function testClaude() {
   }
 
   const region = parseCfTraceLoc(trace.data);
-  const status = page.resp?.status || 0;
+  const status = (page.resp && page.resp.status) || 0;
   const blockedByPage =
     status === 403 ||
     page.data.includes("App unavailable") ||
     page.data.includes("unavailable in your region");
 
-  if (blockedByPage || (region && COMMON_BLOCKED_REGIONS.has(region))) { result.Claude = `<b>Claude: </b>未支持\\){region ? ` (${region})` : ""} 🚫`;
+  if (blockedByPage || (region && COMMON_BLOCKED_REGIONS.has(region))) {
+    result.Claude = `<b>Claude: </b>未支持${region ? ` (${region})` : ""} 🚫`;
   } else if (region) {
     result.Claude = `<b>Claude: </b>支持${arrow}⟦${getFlag(region)} ${region}⟧ 🎉`;
   } else if (status === 200 || status === 302) {
@@ -152,9 +153,9 @@ async function testGemini() {
     result.Gemini = "<b>Gemini: </b>检测失败 ❗️";
     return;
   }
-  const status = res.resp?.status || 0;
-  const location =
-    res.resp?.headers?.Location || res.resp?.headers?.location || "";
+  const status = (res.resp && res.resp.status) || 0;
+  const headers = (res.resp && res.resp.headers) || {};
+  const location = headers.Location || headers.location || "";
 
   if (
     status === 403 ||
@@ -165,7 +166,6 @@ async function testGemini() {
   ) {
     result.Gemini = "<b>Gemini: </b>未支持 🚫";
   } else if (status === 200 || (status >= 300 && status < 400)) {
-    // 尝试从页面中提取地区标识
     const m = res.data.match(/"([A-Z]{2})","https:\/\/gemini\.google\.com/);
     const region = m ? m[1] : "";
     result.Gemini = region
@@ -186,9 +186,9 @@ async function testCopilot() {
     result.Copilot = "<b>Copilot: </b>检测失败 ❗️";
     return;
   }
-  const status = res.resp?.status || 0;
-  const location =
-    res.resp?.headers?.Location || res.resp?.headers?.location || "";
+  const status = (res.resp && res.resp.status) || 0;
+  const headers = (res.resp && res.resp.headers) || {};
+  const location = headers.Location || headers.location || "";
 
   if (
     status === 403 ||
@@ -215,193 +215,23 @@ async function testPerplexity() {
     return;
   }
   const region = parseCfTraceLoc(trace.data);
-  const status = page.resp?.status || 0;
+  const status = (page.resp && page.resp.status) || 0;
   if (status === 403 || (region && COMMON_BLOCKED_REGIONS.has(region))) {
-    result.Claude = `<b>Claude: </b>未支持\\({region ? ` (${region})` : ""} 🚫`; } else if (region) { result.Claude = `<b>Claude: </b>支持\\){arrow}⟦\\({getFlag(region)}\\){region}⟧ 🎉`;
-  } else if (status === 200 || status === 302) {
-    result.Claude = "<b>Claude: </b>支持 🎉";
-  } else {
-    result.Claude = "<b>Claude: </b>检测失败 ❗️";
-  }
-}
-
-// 3. Google Gemini 检测
-async function testGemini() {
-  const res = await httpGet("https://gemini.google.com/", {
-    timeout: 6000,
-    "auto-redirect": false,
-    headers: {
-      "Accept-Language": "en-US,en;q=0.9"
-    }
-  });
-  if (res.err) {
-    result.Gemini = "<b>Gemini: </b>检测失败 ❗️";
-    return;
-  }
-  const status = res.resp?.status || 0;
-  const location =
-    res.resp?.headers?.Location || res.resp?.headers?.location || "";
-
-  if (
-    status === 403 ||
-    location.includes("unavailable") ||
-    location.includes("support.google.com/gemini") ||
-    res.data.includes("isn't currently supported") ||
-    res.data.includes("not available in your country")
-  ) {
-    result.Gemini = "<b>Gemini: </b>未支持 🚫";
-  } else if (status === 200 || (status >= 300 && status < 400)) {
-    // 尝试从页面中提取地区标识
-    const m = res.data.match(/"([A-Z]{2})","https:\/\/gemini\.google\.com/);
-    const region = m ? m[1] : "";
-    result.Gemini = region
-      ? `<b>Gemini: </b>支持\\({arrow}⟦\\){getFlag(region)} \\({region}⟧ 🎉` : "<b>Gemini: </b>支持 🎉"; } else { result.Gemini = "<b>Gemini: </b>检测失败 ❗️"; } }  // 4. Microsoft Copilot 检测 async function testCopilot() { const res = await httpGet("https://copilot.microsoft.com/", { timeout: 6000, "auto-redirect": false }); if (res.err) { result.Copilot = "<b>Copilot: </b>检测失败 ❗️"; return; } const status = res.resp?.status || 0; const location = res.resp?.headers?.Location || res.resp?.headers?.location || "";  if ( status === 403 || location.includes("cn.bing.com") || location.includes("unsupported") || res.data.includes("Copilot is not available") ) { result.Copilot = "<b>Copilot: </b>未支持 🚫"; } else if (status === 200 || (status >= 300 && status < 400)) { result.Copilot = "<b>Copilot: </b>支持 🎉"; } else { result.Copilot = "<b>Copilot: </b>检测失败 ❗️"; } }  // 5. Perplexity 检测 async function testPerplexity() { const [page, trace] = await Promise.all([ httpGet("https://www.perplexity.ai/", { timeout: 6000, "auto-redirect": false }), httpGet("https://www.perplexity.ai/cdn-cgi/trace", { timeout: 5000 }) ]); if (page.err && trace.err) { result.Perplexity = "<b>Perplexity: </b>检测失败 ❗️"; return; } const region = parseCfTraceLoc(trace.data); const status = page.resp?.status || 0; if (status === 403 || (region && COMMON_BLOCKED_REGIONS.has(region))) { result.Perplexity = `<b>Perplexity: </b>未支持\\){region ? ` (${region})` : ""} 🚫`;
+    result.Perplexity = `<b>Perplexity: </b>未支持${region ? ` (${region})` : ""} 🚫`;
   } else if (region) {
-    result.Claude = `<b>Claude: </b>支持\\({arrow}⟦\\){getFlag(region)} \\({region}⟧ 🎉`; } else if (status === 200 || status === 302) { result.Claude = "<b>Claude: </b>支持 🎉"; } else { result.Claude = "<b>Claude: </b>检测失败 ❗️"; } }  // 3. Google Gemini 检测 async function testGemini() { const res = await httpGet("https://gemini.google.com/", { timeout: 6000, "auto-redirect": false, headers: { "Accept-Language": "en-US,en;q=0.9" } }); if (res.err) { result.Gemini = "<b>Gemini: </b>检测失败 ❗️"; return; } const status = res.resp?.status || 0; const location = res.resp?.headers?.Location || res.resp?.headers?.location || "";  if ( status === 403 || location.includes("unavailable") || location.includes("support.google.com/gemini") || res.data.includes("isn't currently supported") || res.data.includes("not available in your country") ) { result.Gemini = "<b>Gemini: </b>未支持 🚫"; } else if (status === 200 || (status >= 300 && status < 400)) { // 尝试从页面中提取地区标识 const m = res.data.match(/"([A-Z]{2})","https:\/\/gemini\.google\.com/); const region = m ? m : ""; result.Gemini = region ? `<b>Gemini: </b>支持\\){arrow}⟦\\({getFlag(region)}\\){region}⟧ 🎉`
-      : "<b>Gemini: </b>支持 🎉";
-  } else {
-    result.Gemini = "<b>Gemini: </b>检测失败 ❗️";
-  }
-}
-
-// 4. Microsoft Copilot 检测
-async function testCopilot() {
-  const res = await httpGet("https://copilot.microsoft.com/", {
-    timeout: 6000,
-    "auto-redirect": false
-  });
-  if (res.err) {
-    result.Copilot = "<b>Copilot: </b>检测失败 ❗️";
-    return;
-  }
-  const status = res.resp?.status || 0;
-  const location =
-    res.resp?.headers?.Location || res.resp?.headers?.location || "";
-
-  if (
-    status === 403 ||
-    location.includes("cn.bing.com") ||
-    location.includes("unsupported") ||
-    res.data.includes("Copilot is not available")
-  ) {
-    result.Copilot = "<b>Copilot: </b>未支持 🚫";
-  } else if (status === 200 || (status >= 300 && status < 400)) {
-    result.Copilot = "<b>Copilot: </b>支持 🎉";
-  } else {
-    result.Copilot = "<b>Copilot: </b>检测失败 ❗️";
-  }
-}
-
-// 5. Perplexity 检测
-async function testPerplexity() {
-  const [page, trace] = await Promise.all([
-    httpGet("https://www.perplexity.ai/", { timeout: 6000, "auto-redirect": false }),
-    httpGet("https://www.perplexity.ai/cdn-cgi/trace", { timeout: 5000 })
-  ]);
-  if (page.err && trace.err) {
-    result.Perplexity = "<b>Perplexity: </b>检测失败 ❗️";
-    return;
-  }
-  const region = parseCfTraceLoc(trace.data);
-  const status = page.resp?.status || 0;
-  if (status === 403 || (region && COMMON_BLOCKED_REGIONS.has(region))) {
-    result.Perplexity = `<b>Perplexity: </b>未支持\\({region ? ` (${region})` : ""} 🚫`; } else if (region) { result.Perplexity = `<b>Perplexity: </b>支持\\){arrow}⟦\\({getFlag(region)}\\){region}⟧ 🎉`;
-  } else if (status === 200 || status === 302) {
-    result.Perplexity = "<b>Perplexity: </b>支持 🎉";
-  } else {
-    result.Perplexity = "<b>Perplexity: </b>检测失败 ❗️";
-  }
-}
-
-// 6. Grok (xAI) 检测
-async function testGrok() {
-  const [page, trace] = await Promise.all([
-    httpGet("https://grok.com/", { timeout: 6000, "auto-redirect": false }),
-    httpGet("https://grok.com/cdn-cgi/trace", { timeout: 5000 })
+    result.Perplexity = `<b>Perplexity: </b>支持${arrow}⟦${getFlag(region)} ${region}⟧ 🎉`; } else if (status === 200 \vert{}\vert{} status === 302) { result.Perplexity = "<b>Perplexity: </b>支持 🎉"; } else { result.Perplexity = "<b>Perplexity: </b>检测失败 ❗️"; } }  // 6. Grok (xAI) 检测 async function testGrok() { const [page, trace] = await Promise.all([ httpGet("https://grok.com/", { timeout: 6000, "auto-redirect": false }), httpGet("https://grok.com/cdn-cgi/trace", { timeout: 5000ace", { timeout: 5000 })
   ]);
   if (page.err && trace.err) {
     result.Grok = "<b>Grok: </b>检测失败 ❗️";
     return;
   }
   const region = parseCfTraceLoc(trace.data);
-  const status = page.resp?.status || 0;
+  const status = (page.resp && page.resp.status) || 0;
   if (status === 403 || (region && COMMON_BLOCKED_REGIONS.has(region))) {
-    result.Grok = `<b>Grok: </b>未支持${region ? ` (\${region})` : ""} 🚫`;
-  } else if (region) {
-    result.Perplexity = `<b>Perplexity: </b>支持\\({arrow}⟦\\){getFlag(region)} \\({region}⟧ 🎉`; } else if (status === 200 || status === 302) { result.Perplexity = "<b>Perplexity: </b>支持 🎉"; } else { result.Perplexity = "<b>Perplexity: </b>检测失败 ❗️"; } }  // 6. Grok (xAI) 检测 async function testGrok() { const [page, trace] = await Promise.all([ httpGet("https://grok.com/", { timeout: 6000, "auto-redirect": false }), httpGet("https://grok.com/cdn-cgi/trace", { timeout: 5000 }) ]); if (page.err && trace.err) { result.Grok = "<b>Grok: </b>检测失败 ❗️"; return; } const region = parseCfTraceLoc(trace.data); const status = page.resp?.status || 0; if (status === 403 || (region && COMMON_BLOCKED_REGIONS.has(region))) { result.Grok = `<b>Grok: </b>未支持\\){region ? ` (${region})` : ""} 🚫`;
-  } else if (region) {
-    result.Grok = `<b>Grok: </b>支持\\({arrow}⟦\\){getFlag(region)} \\({region}⟧ 🎉`; } else if (status === 200 || status === 302) { result.Claude = "<b>Claude: </b>支持 🎉"; } else { result.Claude = "<b>Claude: </b>检测失败 ❗️"; } }  // 3. Google Gemini 检测 async function testGemini() { const res = await httpGet("https://gemini.google.com/", { timeout: 6000, "auto-redirect": false, headers: { "Accept-Language": "en-US,en;q=0.9" } }); if (res.err) { result.Gemini = "<b>Gemini: </b>检测失败 ❗️"; return; } const status = res.resp?.status || 0; const location = res.resp?.headers?.Location || res.resp?.headers?.location || "";  if ( status === 403 || location.includes("unavailable") || location.includes("support.google.com/gemini") || res.data.includes("isn't currently supported") || res.data.includes("not available in your country") ) { result.Gemini = "<b>Gemini: </b>未支持 🚫"; } else if (status === 200 || (status >= 300 && status < 400)) { // 尝试从页面中提取地区标识 const m = res.data.match(/"([A-Z]{2})","https:\/\/gemini\.google\.com/); const region = m ? m : ""; result.Gemini = region ? `<b>Gemini: </b>支持\\){arrow}⟦\\({getFlag(region)}\\){region}⟧ 🎉`
-      : "<b>Gemini: </b>支持 🎉";
-  } else {
-    result.Gemini = "<b>Gemini: </b>检测失败 ❗️";
-  }
-}
-
-// 4. Microsoft Copilot 检测
-async function testCopilot() {
-  const res = await httpGet("https://copilot.microsoft.com/", {
-    timeout: 6000,
-    "auto-redirect": false
-  });
-  if (res.err) {
-    result.Copilot = "<b>Copilot: </b>检测失败 ❗️";
-    return;
-  }
-  const status = res.resp?.status || 0;
-  const location =
-    res.resp?.headers?.Location || res.resp?.headers?.location || "";
-
-  if (
-    status === 403 ||
-    location.includes("cn.bing.com") ||
-    location.includes("unsupported") ||
-    res.data.includes("Copilot is not available")
-  ) {
-    result.Copilot = "<b>Copilot: </b>未支持 🚫";
-  } else if (status === 200 || (status >= 300 && status < 400)) {
-    result.Copilot = "<b>Copilot: </b>支持 🎉";
-  } else {
-    result.Copilot = "<b>Copilot: </b>检测失败 ❗️";
-  }
-}
-
-// 5. Perplexity 检测
-async function testPerplexity() {
-  const [page, trace] = await Promise.all([
-    httpGet("https://www.perplexity.ai/", { timeout: 6000, "auto-redirect": false }),
-    httpGet("https://www.perplexity.ai/cdn-cgi/trace", { timeout: 5000 })
-  ]);
-  if (page.err && trace.err) {
-    result.Perplexity = "<b>Perplexity: </b>检测失败 ❗️";
-    return;
-  }
-  const region = parseCfTraceLoc(trace.data);
-  const status = page.resp?.status || 0;
-  if (status === 403 || (region && COMMON_BLOCKED_REGIONS.has(region))) {
-    result.Perplexity = `<b>Perplexity: </b>未支持\\({region ? ` (${region})` : ""} 🚫`; } else if (region) { result.Perplexity = `<b>Perplexity: </b>支持\\){arrow}⟦\\({getFlag(region)}\\){region}⟧ 🎉`;
+    result.Grok = `<b>Grok: </b>未支持${region ? ` (${region})` : ""} 🚫`;
+  } else if (regionn) { result.Grok = `<b>Grok: </b>支持${arrow}⟦${getFlag(region)}${region}⟧ 🎉`;
   } else if (status === 200 || status === 302) {
-    result.Perplexity = "<b>Perplexity: </b>支持 🎉";
-  } else {
-    result.Perplexity = "<b>Perplexity: </b>检测失败 ❗️";
-  }
-}
-
-// 6. Grok (xAI) 检测
-async function testGrok() {
-  const [page, trace] = await Promise.all([
-    httpGet("https://grok.com/", { timeout: 6000, "auto-redirect": false }),
-    httpGet("https://grok.com/cdn-cgi/trace", { timeout: 5000 })
-  ]);
-  if (page.err && trace.err) {
-    result.Grok = "<b>Grok: </b>检测失败 ❗️";
-    return;
-  }
-  const region = parseCfTraceLoc(trace.data);
-  const status = page.resp?.status || 0;
-  if (status === 403 || (region && COMMON_BLOCKED_REGIONS.has(region))) {
-    result.Grok = `<b>Grok: </b>未支持\\({region ? ` (${region})` : ""} 🚫`; } else if (region) { result.Grok = `<b>Grok: </b>支持\\){arrow}⟦\\({getFlag(region)}\\){region}⟧ 🎉`;
-  } else if (status === 200 || status === 302) {
-    result.Grok = "<b>Grok: </b>支持 🎉";
+    result.Grok = "<b>Grok: </b>支持b>支持 🎉";
   } else {
     result.Grok = "<b>Grok: </b>检测失败 ❗️";
   }
@@ -432,7 +262,7 @@ Promise.all([
     `<font color=#CD5C5C><b>节点</b> ➟ ${nodeName}</font>` +
     `</p>`;
 
-  \$done({
+  $done({
     title: result.title,
     htmlMessage: content
   });
